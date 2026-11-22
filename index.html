@@ -281,7 +281,7 @@ $(document).ready(function() {
             return;
         }
 
-        if (messageLimitBytes !== 0 && getMessageSizeBytes > messageLimitBytes) {
+        if (messageLimitBytes !== 0 && getMessageSizeBytes() > messageLimitBytes) {
             alert('The message content is too long.');
             return;
         }
