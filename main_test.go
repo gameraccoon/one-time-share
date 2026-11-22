@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -44,4 +45,37 @@ func TestConsumeMessageWithUnlimitedRetention(t *testing.T) {
 	expiredResponse := consumeMessage(t, "expired")
 	assert.Equal(200, expiredResponse.Code)
 	assert.JSONEq(`{"status": "not-found"}`, expiredResponse.Body.String())
+}
+
+func TestCorsHeaders(t *testing.T) {
+	assert := require.New(t)
+	previousConfig := globalStaticData.config
+	defer func() { globalStaticData.config = previousConfig }()
+	globalStaticData.config.AllowedOrigins = []string{"https://1ts.dev"}
+
+	handler := withCors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "test error", http.StatusBadRequest)
+	}))
+
+	allowedRequest := httptest.NewRequest("POST", "/save", nil)
+	allowedRequest.Header.Set("Origin", "https://1ts.dev")
+	allowedResponse := httptest.NewRecorder()
+	handler.ServeHTTP(allowedResponse, allowedRequest)
+	assert.Equal("https://1ts.dev", allowedResponse.Header().Get("Access-Control-Allow-Origin"))
+	assert.Equal("Origin", allowedResponse.Header().Get("Vary"))
+	assert.Equal(http.StatusBadRequest, allowedResponse.Code)
+
+	preflightRequest := httptest.NewRequest("OPTIONS", "/save", nil)
+	preflightRequest.Header.Set("Origin", "https://1ts.dev")
+	preflightResponse := httptest.NewRecorder()
+	handler.ServeHTTP(preflightResponse, preflightRequest)
+	assert.Equal(http.StatusNoContent, preflightResponse.Code)
+	assert.Equal("GET, POST, OPTIONS", preflightResponse.Header().Get("Access-Control-Allow-Methods"))
+	assert.Equal("https://1ts.dev", preflightResponse.Header().Get("Access-Control-Allow-Origin"))
+
+	otherRequest := httptest.NewRequest("GET", "/limits", nil)
+	otherRequest.Header.Set("Origin", "https://other.example")
+	otherResponse := httptest.NewRecorder()
+	handler.ServeHTTP(otherResponse, otherRequest)
+	assert.Empty(otherResponse.Header().Get("Access-Control-Allow-Origin"))
 }

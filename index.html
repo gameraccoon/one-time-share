@@ -27,15 +27,17 @@ textarea {
 }
 </style>
 <script>
+var apiBaseUrl = 'https://api.1ts.dev';
+var userToken = 'default';
+
+var messageLimitBytes = 0;
+var retentionLimitMinutes = 0;
+var limitsLoaded = false;
+
 var hashParts = window.location.hash.substring(1).split(':');
 var messageToken = hashParts[0];
 var keyFromUrl = hashParts.slice(1).join(':');
 var isRetrieveMode = messageToken.length > 0;
-
-var messageLimitBytes = 0;
-var retentionLimitMinutes = 0;
-var userToken = 'default';
-var limitsLoaded = false;
 
 function generateEncryptionKey() {
     var aesAlgorithmKeyGen = {
@@ -264,8 +266,7 @@ function updatePageElementsFromLimits() {
 }
 
 function updateWithUserToken(token) {
-    // send a get request to /limits
-    $.get('/limits', { user_token: token }).done(function(data) {
+    $.get(apiBaseUrl + '/limits', { user_token: token }).done(function(data) {
         var response = JSON.parse(data);
         messageLimitBytes = response.message_limit_bytes;
         retentionLimitMinutes = response.retention_limit_minutes;
@@ -295,7 +296,7 @@ $(document).ready(function() {
         var plainTextMessage = $('#message').val();
         var encryptedMessage = await encryptMessage(plainTextMessage, regularEncryptionKey);
 
-        $.post('/save', { user_token: userToken, message_data: encryptedMessage, retention: $('#retention').val()}).done(async function(token) {
+        $.post(apiBaseUrl + '/save', { user_token: userToken, message_data: encryptedMessage, retention: $('#retention').val()}).done(async function(token) {
             var plaintextKey = await keyToPlainText(regularEncryptionKey);
             var url = window.location.href.split('#')[0] + '#' + token + ':' + plaintextKey;
             $('#url').val(url);
@@ -324,7 +325,7 @@ $(document).ready(function() {
     $('#password').change(onTextChanged);
 
     $('#show').click(function() {
-        $.post('/consume', {message_token: messageToken}).done(async function(data) {
+        $.post(apiBaseUrl + '/consume', {message_token: messageToken}).done(async function(data) {
             var response = JSON.parse(data);
             if (response.status == 'ok') {
                 $('#welcome').hide();

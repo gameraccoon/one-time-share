@@ -6,5 +6,6 @@
   "keyPath": "key.pem",
   "defaultRetentionLimitMinutes": 43200,
   "defaultMaxMessageSizeBytes": 1000,
-  "defaultMessageCreationLimitMinutes": 0
+  "defaultMessageCreationLimitMinutes": 0,
+  "allowedOrigins": ["https://1ts.dev"]
 }

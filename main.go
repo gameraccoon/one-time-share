@@ -52,6 +52,9 @@ type Config struct {
 	DefaultMaxMessageSizeBytes int
 	// default message creation limit in minutes
 	DefaultMessageCreationLimitMinutes int
+
+	// origins of the static pages that are allowed to call the API from a browser
+	AllowedOrigins []string
 }
 
 func readConfig(filePath string) error {
@@ -263,21 +266,59 @@ func getLimits(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func isAllowedOrigin(origin string) bool {
+	if origin == "" {
+		return false
+	}
+
+	for _, allowedOrigin := range globalStaticData.config.AllowedOrigins {
+		if origin == allowedOrigin {
+			return true
+		}
+	}
+
+	return false
+}
+
+// withCors adds browser access headers to every API response, including errors,
+// and answers preflight requests before they reach the API handlers.
+func withCors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if isAllowedOrigin(origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Requested-With")
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+
+		if r.Method == "OPTIONS" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 func handleRequests() {
-	http.HandleFunc("/save", createNewMessage)
-	http.HandleFunc("/consume", tryConsumeExistingMessage)
-	http.HandleFunc("/limits", getLimits)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/save", createNewMessage)
+	mux.HandleFunc("/consume", tryConsumeExistingMessage)
+	mux.HandleFunc("/limits", getLimits)
+	handler := withCors(mux)
 
 	addr := ":" + globalStaticData.config.Port
 	if globalStaticData.config.ForceUnprotectedHttp {
-		err := http.ListenAndServe(addr, nil)
+		err := http.ListenAndServe(addr, handler)
 		if err != nil {
 			log.Fatal(err)
 		}
 	} else {
 		cert := globalStaticData.config.CertPath
 		key := globalStaticData.config.KeyPath
-		err := http.ListenAndServeTLS(addr, cert, key, nil)
+		err := http.ListenAndServeTLS(addr, cert, key, handler)
 		if err != nil {
 			log.Fatal(err)
 		}
