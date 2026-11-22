@@ -13,16 +13,10 @@ import (
 	"time"
 )
 
-const currentFormatVersion = 1
-
 var globalStaticData StaticData
 
 type StaticData struct {
-	// static html page that will be sent when accessing '/' path
-	defaultIndexHtml string
-	// html page that will be sent when accessing '/shared/' path
-	sharedHtml []byte
-	// limits of the default user that we use with '/' page (more users can be added to the db manually)
+	// limits of the default user (more users can be added to the db manually)
 	defaultUserLimits UserLimits
 	// database connection, always open while the server is running
 	database *database.OneTimeShareDb
@@ -87,48 +81,6 @@ func setDefaultUserLimits() error {
 	}
 
 	return nil
-}
-
-func setupStaticPages() error {
-	{
-		// read the index.html file
-		indexHtml, err := os.ReadFile("index.html")
-		if err != nil {
-			log.Fatal("Error while reading index.html: ", err)
-			return err
-		}
-
-		indexHtml = bytes.ReplaceAll(indexHtml, []byte("{{.MessageLimitBytes}}"), []byte(fmt.Sprintf("%d", globalStaticData.defaultUserLimits.MaxMessageSizeBytes)))
-		indexHtml = bytes.ReplaceAll(indexHtml, []byte("{{.RetentionLimitMinutes}}"), []byte(fmt.Sprintf("%d", globalStaticData.defaultUserLimits.RetentionLimitMinutes)))
-
-		globalStaticData.defaultIndexHtml = string(indexHtml)
-	}
-
-	{
-		// read the shared.html file
-		sharedHtml, err := os.ReadFile("shared.html")
-		if err != nil {
-			log.Fatal("Error while reading shared.html: ", err)
-			return err
-		}
-
-		globalStaticData.sharedHtml = sharedHtml
-	}
-	return nil
-}
-
-func homePage(w http.ResponseWriter, r *http.Request) {
-	// check if the request is a GET request
-	if r.Method != "GET" {
-		http.Error(w, "Invalid request method", http.StatusMethodNotAllowed)
-		return
-	}
-
-	_, err := fmt.Fprint(w, globalStaticData.defaultIndexHtml)
-	if err != nil {
-		log.Println("Error while writing response: ", err)
-		return
-	}
 }
 
 func createNewMessage(w http.ResponseWriter, r *http.Request) {
@@ -211,41 +163,15 @@ func createNewMessage(w http.ResponseWriter, r *http.Request) {
 		expireTimestamp = time.Now().Add(time.Duration(requestedRetentionLimitMinutes) * time.Minute).Unix()
 	}
 
-	err = globalStaticData.database.SaveMessage(messageToken, expireTimestamp, messageData, currentFormatVersion)
+	err = globalStaticData.database.SaveMessage(messageToken, expireTimestamp, messageData)
 	if err != nil {
 		log.Println("Error while saving message: ", err)
 		http.Error(w, "Can't save message. Try again", http.StatusInternalServerError)
 		return
 	}
 
-	// to ensure the message is sent encrypted we need to use https
-	urlToShare := "https://" + r.Host + "/shared/" + messageToken
-
-	_, err = fmt.Fprint(w, urlToShare)
-	if err != nil {
-		log.Println("Error while writing response: ", err)
-		return
-	}
-}
-
-func sharedPage(w http.ResponseWriter, r *http.Request) {
-	// check if the request is a GET request
-	if r.Method != "GET" {
-		http.Error(w, "Invalid request method", http.StatusMethodNotAllowed)
-		return
-	}
-
-	// read the token from the URL
-	token := r.URL.Path[len("/shared/"):]
-	if token == "" {
-		http.Error(w, "Token is empty", http.StatusBadRequest)
-		return
-	}
-
-	htmlResponse := globalStaticData.sharedHtml
-	htmlResponse = bytes.ReplaceAll(htmlResponse, []byte("{{.MessageToken}}"), []byte(token))
-
-	_, err := fmt.Fprint(w, string(htmlResponse))
+	// the static page builds the shared URL from its own location and this token
+	_, err = fmt.Fprint(w, messageToken)
 	if err != nil {
 		log.Println("Error while writing response: ", err)
 		return
@@ -271,7 +197,7 @@ func tryConsumeExistingMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	message, expireTimestamp, formatVersion := globalStaticData.database.TryConsumeMessage(messageToken)
+	message, expireTimestamp := globalStaticData.database.TryConsumeMessage(messageToken)
 
 	// we don't distinguish between not found and expired messages since this wouldn't be reliable
 	if message != nil && (expireTimestamp != 0 && time.Now().Unix() < expireTimestamp) {
@@ -289,14 +215,7 @@ func tryConsumeExistingMessage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// we use this block only during short periods when we may have messages
-		// with previous format versions still in flight
-		versionBlock := ""
-		if formatVersion != currentFormatVersion {
-			versionBlock = fmt.Sprintf(`, "format_version": %d`, formatVersion)
-		}
-
-		_, err = fmt.Fprintf(w, `{"status": "ok", "message": "%s"%s}`, sanitizedMessage, versionBlock)
+		_, err = fmt.Fprintf(w, `{"status": "ok", "message": "%s"}`, sanitizedMessage)
 		if err != nil {
 			log.Println("Error while writing response: ", err)
 			return
@@ -344,11 +263,9 @@ func getLimits(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleRequests() {
-	http.HandleFunc("/", homePage)
 	http.HandleFunc("/save", createNewMessage)
 	http.HandleFunc("/consume", tryConsumeExistingMessage)
 	http.HandleFunc("/limits", getLimits)
-	http.HandleFunc("/shared/", sharedPage)
 
 	addr := ":" + globalStaticData.config.Port
 	if globalStaticData.config.ForceUnprotectedHttp {
@@ -407,12 +324,6 @@ func main() {
 	err = setDefaultUserLimits()
 	if err != nil {
 		log.Fatal("Error while reading user defaultUserLimits: ", err)
-		return
-	}
-
-	err = setupStaticPages()
-	if err != nil {
-		log.Fatal("Error while setting up static pages: ", err)
 		return
 	}
 
