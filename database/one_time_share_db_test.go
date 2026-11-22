@@ -266,13 +266,17 @@ func TestClearExpiredMessages(t *testing.T) {
 
 	var message1 = "test message 1"
 	var message2 = "test message 2"
+	var unlimitedMessage = "unlimited message"
 
 	var messageToken1 = "321"
 	var messageToken2 = "123"
+	var unlimitedMessageToken = "unlimited"
 
 	err := db.SaveMessage(messageToken1, 100, message1)
 	assert.Nil(err)
 	err = db.SaveMessage(messageToken2, 200, message2)
+	assert.Nil(err)
+	err = db.SaveMessage(unlimitedMessageToken, 0, unlimitedMessage)
 	assert.Nil(err)
 
 	db.ClearExpiredMessages(160)
@@ -286,6 +290,12 @@ func TestClearExpiredMessages(t *testing.T) {
 		message, expireTimestamp := db.TryConsumeMessage(messageToken2)
 		assert.Equal(message2, *message)
 		assert.Equal(int64(200), expireTimestamp)
+	}
+
+	{
+		message, expireTimestamp := db.TryConsumeMessage(unlimitedMessageToken)
+		assert.Equal(unlimitedMessage, *message)
+		assert.Equal(int64(0), expireTimestamp)
 	}
 }
 

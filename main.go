@@ -200,7 +200,8 @@ func tryConsumeExistingMessage(w http.ResponseWriter, r *http.Request) {
 	message, expireTimestamp := globalStaticData.database.TryConsumeMessage(messageToken)
 
 	// we don't distinguish between not found and expired messages since this wouldn't be reliable
-	if message != nil && (expireTimestamp != 0 && time.Now().Unix() < expireTimestamp) {
+	// expireTimestamp == 0 means the message never expires
+	if message != nil && (expireTimestamp == 0 || time.Now().Unix() < expireTimestamp) {
 		// sanitize the message to escape newlines, quotes and other special characters
 		sanitizedMessage := ""
 		for _, char := range *message {

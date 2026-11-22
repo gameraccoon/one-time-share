@@ -313,5 +313,6 @@ func (database *OneTimeShareDb) ClearExpiredMessages(limitTimestamp int64) {
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	database.db.Exec(fmt.Sprintf("DELETE FROM messages WHERE expire_timestamp<%d", limitTimestamp))
+	// zero means the message never expires
+	database.db.Exec(fmt.Sprintf("DELETE FROM messages WHERE expire_timestamp>0 AND expire_timestamp<%d", limitTimestamp))
 }
