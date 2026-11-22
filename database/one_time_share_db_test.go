@@ -53,7 +53,7 @@ func TestConnection(t *testing.T) {
 	assert.False(db.IsConnectionOpened())
 }
 
-func TestSanitizeString(t *testing.T) {
+func TestSetDatabaseVersionWithSpecialCharacters(t *testing.T) {
 	assert := require.New(t)
 	db := createDbAndConnect(t)
 	defer clearDb()
@@ -67,6 +67,32 @@ func TestSanitizeString(t *testing.T) {
 
 	db.SetDatabaseVersion(testText)
 	assert.Equal(testText, db.GetDatabaseVersion())
+}
+
+func TestSpecialCharactersInTokensAndMessageData(t *testing.T) {
+	assert := require.New(t)
+	db := createDbAndConnect(t)
+	defer clearDb()
+	if db == nil {
+		t.Fail()
+		return
+	}
+	defer db.Disconnect()
+
+	token := "'; DROP TABLE users; --"
+	data := "quote' backslash\\ newline\n"
+
+	db.SetUserLimits(token, 1, 2, 3)
+	isFound, retentionLimitMinutes, maxSizeBytes, _ := db.GetUserLimits(token)
+	assert.True(isFound)
+	assert.Equal(1, retentionLimitMinutes)
+	assert.Equal(2, maxSizeBytes)
+	assert.True(db.DoesUserExist(token))
+
+	err := db.SaveMessage(token, 100, data)
+	assert.Nil(err)
+	message, _ := db.TryConsumeMessage(token)
+	assert.Equal(data, *message)
 }
 
 func TestDatabaseVersion(t *testing.T) {

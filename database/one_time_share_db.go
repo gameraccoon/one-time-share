@@ -2,15 +2,62 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
-	dbBase "github.com/gameraccoon/telegram-bot-skeleton/database"
 	_ "github.com/mattn/go-sqlite3"
 	"log"
 	"sync"
 )
 
+type dbConnection struct {
+	conn *sql.DB
+}
+
+func (connection *dbConnection) Connect(fileName string) error {
+	conn, err := sql.Open("sqlite3", fileName)
+	if err != nil {
+		return err
+	}
+
+	connection.conn = conn
+	return nil
+}
+
+func (connection *dbConnection) IsConnectionOpened() bool {
+	return connection.conn != nil
+}
+
+func (connection *dbConnection) Disconnect() {
+	if connection.conn == nil {
+		return
+	}
+
+	_ = connection.conn.Close()
+	connection.conn = nil
+}
+
+func (connection *dbConnection) Exec(query string, args ...any) {
+	if !connection.IsConnectionOpened() {
+		log.Print("database is closed")
+		return
+	}
+
+	_, err := connection.conn.Exec(query, args...)
+	if err != nil {
+		log.Fatal(err.Error())
+	}
+}
+
+func (connection *dbConnection) Query(query string, args ...any) (*sql.Rows, error) {
+	if !connection.IsConnectionOpened() {
+		return nil, errors.New("database is closed")
+	}
+
+	return connection.conn.Query(query, args...)
+}
+
 type OneTimeShareDb struct {
-	db    dbBase.Database
+	db    dbConnection
 	mutex sync.Mutex
 }
 
@@ -77,7 +124,7 @@ func (database *OneTimeShareDb) GetDatabaseVersion() (version string) {
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	rows, err := database.db.Query("SELECT string_value FROM global_vars WHERE name='version'")
+	rows, err := database.db.Query("SELECT string_value FROM global_vars WHERE name=?", "version")
 
 	if err != nil {
 		log.Fatal(err.Error())
@@ -106,19 +153,15 @@ func (database *OneTimeShareDb) SetDatabaseVersion(version string) {
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	database.db.Exec("DELETE FROM global_vars WHERE name='version'")
-
-	safeVersion := dbBase.SanitizeString(version)
-	database.db.Exec(fmt.Sprintf("INSERT INTO global_vars (name, string_value) VALUES ('version', '%s')", safeVersion))
+	database.db.Exec("DELETE FROM global_vars WHERE name=?", "version")
+	database.db.Exec("INSERT INTO global_vars (name, string_value) VALUES (?, ?)", "version", version)
 }
 
 func (database *OneTimeShareDb) SetUserLimits(token string, retentionLimitMinutes int, maxSizeBytes int, messageCreationLimitMinutes int) {
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	sanitizedToken := dbBase.SanitizeString(token)
-
-	rows, err := database.db.Query(fmt.Sprintf("SELECT id FROM users WHERE token='%s'", sanitizedToken))
+	rows, err := database.db.Query("SELECT id FROM users WHERE token=?", token)
 	if err != nil {
 		log.Fatal(err.Error())
 	}
@@ -138,9 +181,9 @@ func (database *OneTimeShareDb) SetUserLimits(token string, retentionLimitMinute
 	}
 
 	if hasUser {
-		database.db.Exec(fmt.Sprintf("UPDATE users SET retention_limit_minutes=%d, max_size_bytes=%d, message_creation_limit_minutes=%d WHERE token='%s'", retentionLimitMinutes, maxSizeBytes, messageCreationLimitMinutes, sanitizedToken))
+		database.db.Exec("UPDATE users SET retention_limit_minutes=?, max_size_bytes=?, message_creation_limit_minutes=? WHERE token=?", retentionLimitMinutes, maxSizeBytes, messageCreationLimitMinutes, token)
 	} else {
-		database.db.Exec(fmt.Sprintf("INSERT INTO users (token, retention_limit_minutes, max_size_bytes, message_creation_limit_minutes) VALUES ('%s', %d, %d, %d)", sanitizedToken, retentionLimitMinutes, maxSizeBytes, messageCreationLimitMinutes))
+		database.db.Exec("INSERT INTO users (token, retention_limit_minutes, max_size_bytes, message_creation_limit_minutes) VALUES (?, ?, ?, ?)", token, retentionLimitMinutes, maxSizeBytes, messageCreationLimitMinutes)
 	}
 }
 
@@ -148,7 +191,7 @@ func (database *OneTimeShareDb) GetUserLimits(token string) (isFound bool, reten
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	rows, err := database.db.Query(fmt.Sprintf("SELECT retention_limit_minutes, max_size_bytes, message_creation_limit_minutes FROM users WHERE token='%s'", dbBase.SanitizeString(token)))
+	rows, err := database.db.Query("SELECT retention_limit_minutes, max_size_bytes, message_creation_limit_minutes FROM users WHERE token=?", token)
 	if err != nil {
 		log.Fatal(err.Error())
 	}
@@ -176,7 +219,7 @@ func (database *OneTimeShareDb) DoesUserExist(token string) bool {
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	rows, err := database.db.Query(fmt.Sprintf("SELECT id FROM users WHERE token='%s'", dbBase.SanitizeString(token)))
+	rows, err := database.db.Query("SELECT id FROM users WHERE token=?", token)
 	if err != nil {
 		log.Fatal(err.Error())
 		return false
@@ -196,21 +239,21 @@ func (database *OneTimeShareDb) RemoveUserByToken(token string) {
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	database.db.Exec(fmt.Sprintf("DELETE FROM users WHERE token='%s'", dbBase.SanitizeString(token)))
+	database.db.Exec("DELETE FROM users WHERE token=?", token)
 }
 
 func (database *OneTimeShareDb) SetUserLastMessageCreationTime(token string, timestamp int64) {
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	database.db.Exec(fmt.Sprintf("UPDATE users SET last_message_creation_timestamp=%d WHERE token='%s'", timestamp, dbBase.SanitizeString(token)))
+	database.db.Exec("UPDATE users SET last_message_creation_timestamp=? WHERE token=?", timestamp, token)
 }
 
 func (database *OneTimeShareDb) GetUserLastMessageCreationTime(token string) (timestamp int64) {
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	rows, err := database.db.Query(fmt.Sprintf("SELECT last_message_creation_timestamp FROM users WHERE token='%s' AND last_message_creation_timestamp IS NOT NULL", dbBase.SanitizeString(token)))
+	rows, err := database.db.Query("SELECT last_message_creation_timestamp FROM users WHERE token=? AND last_message_creation_timestamp IS NOT NULL", token)
 	if err != nil {
 		log.Fatal(err.Error())
 		return
@@ -239,10 +282,8 @@ func (database *OneTimeShareDb) SaveMessage(messageToken string, expireTimestamp
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	sanitizedToken := dbBase.SanitizeString(messageToken)
-
 	// check if we have any messages with this message_token
-	rows, err := database.db.Query(fmt.Sprintf("SELECT id FROM messages WHERE message_token='%s'", sanitizedToken))
+	rows, err := database.db.Query("SELECT id FROM messages WHERE message_token=?", messageToken)
 	if err != nil {
 		log.Fatal(err.Error())
 		return err
@@ -265,7 +306,7 @@ func (database *OneTimeShareDb) SaveMessage(messageToken string, expireTimestamp
 		log.Fatal(err)
 	}
 
-	database.db.Exec(fmt.Sprintf("INSERT INTO messages (message_token, expire_timestamp, data) VALUES ('%s', %d, '%s')", sanitizedToken, expireTimestamp, dbBase.SanitizeString(data)))
+	database.db.Exec("INSERT INTO messages (message_token, expire_timestamp, data) VALUES (?, ?, ?)", messageToken, expireTimestamp, data)
 	return nil
 }
 
@@ -273,7 +314,7 @@ func (database *OneTimeShareDb) TryConsumeMessage(messageToken string) (data *st
 	database.mutex.Lock()
 	defer database.mutex.Unlock()
 
-	rows, err := database.db.Query(fmt.Sprintf("SELECT id, data, expire_timestamp FROM messages WHERE message_token='%s'", dbBase.SanitizeString(messageToken)))
+	rows, err := database.db.Query("SELECT id, data, expire_timestamp FROM messages WHERE message_token=?", messageToken)
 	if err != nil {
 		log.Fatal(err.Error())
 	}
@@ -301,7 +342,7 @@ func (database *OneTimeShareDb) TryConsumeMessage(messageToken string) (data *st
 	}
 
 	if id != -1 {
-		database.db.Exec(fmt.Sprintf("DELETE FROM messages WHERE id=%d", id))
+		database.db.Exec("DELETE FROM messages WHERE id=?", id)
 	} else {
 		log.Fatalf("can't find message for message_token '%s'", messageToken)
 	}
@@ -314,5 +355,5 @@ func (database *OneTimeShareDb) ClearExpiredMessages(limitTimestamp int64) {
 	defer database.mutex.Unlock()
 
 	// zero means the message never expires
-	database.db.Exec(fmt.Sprintf("DELETE FROM messages WHERE expire_timestamp>0 AND expire_timestamp<%d", limitTimestamp))
+	database.db.Exec("DELETE FROM messages WHERE expire_timestamp>0 AND expire_timestamp<?", limitTimestamp)
 }
