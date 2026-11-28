@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>One Time Share</title>
 <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js" integrity="sha512-bLT0Qm9VnAYZDflyKcBaQ2gg0hSYNQrJ8RilYldYQ1FxQYoCLtUjuuRuZo+fjqhx/qtq/1itJ0C2ejDxltZVFg==" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.5.2/qrcode.min.js" integrity="sha512-c3HC2N32Up+KwxhFN2dZkoDWSdxWqwzDJCnroUffjS/HBQHf5Ou1uFpqIT0rOIJ5fW8TxHmUpCDndH2A6xNhpQ==" crossorigin="anonymous"></script>
 <style>
 body {
     font-family: Arial, sans-serif;
@@ -29,6 +30,11 @@ textarea, input, select {
     display: flex;
     flex-direction: column;
     align-items: center;
+}
+#qrcode {
+    display: none;
+    margin-top: 10px;
+    text-align: center;
 }
 </style>
 <script>
@@ -114,6 +120,13 @@ async function encryptMessage(originalMessage, key) {
     }
 
     return textEncryptedMessage;
+}
+
+function showQrCode(url) {
+    var qr = qrcode(-1, 'H');
+    qr.addData(url);
+    qr.make();
+    $('#qrcode').html(qr.createImgTag(4, 8, 'QR code for the generated link')).show();
 }
 
 function keyToPlainText(key) {
@@ -318,6 +331,16 @@ $(document).ready(function() {
         document.execCommand('copy');
     });
 
+    $('#showQr').click(function() {
+        if ($('#qrcode').is(':visible')) {
+            $('#qrcode').hide();
+            $(this).text('Show QR code');
+        } else {
+            showQrCode($('#url').val());
+            $(this).text('Hide QR code');
+        }
+    });
+
     $('#message').on('input', onTextChanged);
 
     $('#password').change(updatePasswordVisibility);
@@ -424,6 +447,8 @@ $(document).ready(function() {
     <div id="url-div" style="max-width: 100%;display: none;">
         <input id="url" type="text" size="50" readonly style="max-width: 100%" autocomplete="off">
         <button id="copyUrl">Copy URL</button>
+        <button id="showQr">Show QR code</button>
+        <div id="qrcode"></div>
     </div>
 </div>
 <div id="retrieve-div" style="display: none; text-align: center;">
