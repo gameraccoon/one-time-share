@@ -31,7 +31,7 @@ textarea, input, select {
     flex-direction: column;
     align-items: center;
 }
-#qrcode {
+#qrcode, #retrieve-qrcode {
     display: none;
     margin-top: 10px;
     text-align: center;
@@ -122,11 +122,11 @@ async function encryptMessage(originalMessage, key) {
     return textEncryptedMessage;
 }
 
-function showQrCode(url) {
+function showQrCode(url, container) {
     var qr = qrcode(-1, 'H');
     qr.addData(url);
     qr.make();
-    $('#qrcode').html(qr.createImgTag(4, 8, 'QR code for the generated link')).show();
+    $(container).html(qr.createImgTag(4, 8, 'QR code for the generated link')).show();
 }
 
 function keyToPlainText(key) {
@@ -336,7 +336,17 @@ $(document).ready(function() {
             $('#qrcode').hide();
             $(this).text('Show QR code');
         } else {
-            showQrCode($('#url').val());
+            showQrCode($('#url').val(), '#qrcode');
+            $(this).text('Hide QR code');
+        }
+    });
+
+    $('#shareQr').click(function() {
+        if ($('#retrieve-qrcode').is(':visible')) {
+            $('#retrieve-qrcode').hide();
+            $(this).text('Share with QR code');
+        } else {
+            showQrCode(window.location.href, '#retrieve-qrcode');
             $(this).text('Hide QR code');
         }
     });
@@ -454,7 +464,9 @@ $(document).ready(function() {
 <div id="retrieve-div" style="display: none; text-align: center;">
     <div id="welcome">
         <p>Press the button below to retrieve the message.<br>If the message still exists it will be shown here and removed from the server.<br><b>The message will be shown only once.</b></p>
-        <button id="show">Show Message</button>
+        <button id="show">Show Message</button><br><br>
+        <button id="shareQr">Share the link with QR code</button>
+        <div id="retrieve-qrcode"></div>
     </div>
     <div id="retrieved" style="display: none;">
         <p>The message has been retrieved and <b>removed</b> from the server.</p>
